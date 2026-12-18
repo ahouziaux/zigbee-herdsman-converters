@@ -6,6 +6,7 @@ import * as fz from "../converters/fromZigbee";
 import * as tz from "../converters/toZigbee";
 import * as exposes from "../lib/exposes";
 import * as m from "../lib/modernExtend";
+import {navilinkInterface, navilinkWallThermostat} from "../lib/navilink";
 import * as philips from "../lib/philips";
 import * as reporting from "../lib/reporting";
 import type {DefinitionWithExtend, Fz, KeyValue, ModernExtend, Tz} from "../lib/types";
@@ -567,5 +568,19 @@ export const definitions: DefinitionWithExtend[] = [
                 description: "Temperature of the power board",
             }),
         ],
+    },
+    {
+        zigbeeModel: ["NAVILINK SIF"],
+        model: "NAVILINK SIF",
+        vendor: "Atlantic Group",
+        description: "Navilink interface for boilers and heat pumps",
+        extend: navilinkInterface(),
+    },
+    {
+        zigbeeModel: ["NAVILINK 125/225"],
+        model: "NAVILINK 125",
+        vendor: "Atlantic Group",
+        description: "Navilink 125 wall thermostat",
+        extend: navilinkWallThermostat(),
     },
 ];
