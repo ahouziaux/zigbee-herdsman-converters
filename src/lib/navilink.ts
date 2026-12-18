@@ -56,8 +56,8 @@ type NavilinkFz = Fz.Converter<"hvacThermostat", NavilinkHvacThermostat, ["attri
 const SETPOINT = {min: 10, max: 35, step: 0.5};
 /** The interface only keeps overrides of whole hours, it drops the other ones (30 or 90 minutes) right away */
 const OVERRIDE_DURATION = {min: 60, max: 360, step: 60};
-/** The interface announces at most 8 transitions a day */
-const SCHEDULE = {maxTransitions: 8, stepMinutes: 30};
+/** The interface announces at most 8 transitions a day, the wall thermostat sets their times by steps of 15 minutes */
+const SCHEDULE = {maxTransitions: 8, stepMinutes: 15};
 /** 1 = heating, 2 = cooling */
 const HEATING_PROGRAM = 1;
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
