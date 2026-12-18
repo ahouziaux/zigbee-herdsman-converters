@@ -159,7 +159,7 @@ const readOverrideState = async (endpoint: Zh.Endpoint) => {
     return {scheduleMode, overrideRunning: scheduleMode && tempSetpointHold === 1};
 };
 
-const updateRunningOverride = async (endpoint: Zh.Endpoint, temperature: number | undefined, duration: number | undefined) => {
+const updateRunningOverride = async (endpoint: Zh.Endpoint, {temperature, duration}: {temperature?: number; duration?: number}) => {
     if (temperature !== undefined) await endpoint.write("hvacThermostat", {occupiedHeatingSetpoint: temperature * 100});
     if (duration !== undefined) {
         await endpoint.write("hvacThermostat", {tempSetpointHoldDuration: duration});
@@ -184,6 +184,7 @@ const setpoint = (): ModernExtend => ({
                 const result = await tz.thermostat_occupied_heating_setpoint.convertSet(entity, key, value, meta);
                 if (!overrideRunning || !result) return result;
                 const {occupiedHeatingSetpoint} = await entity.read("hvacThermostat", ["occupiedHeatingSetpoint"]);
+                if (occupiedHeatingSetpoint === undefined) return result;
                 return {...result, state: {...result.state, temperature_setpoint_hold_temperature: occupiedHeatingSetpoint / 100}};
             },
         },
@@ -214,7 +215,7 @@ const override = (): ModernExtend => ({
             .withValueMax(OVERRIDE_DURATION.max)
             .withValueStep(OVERRIDE_DURATION.step)
             .withDescription(
-                `Duration of the running override, can be changed while it runs. To start an override with another duration than ${OVERRIDE_DURATION.default} min, send it together with temperature_setpoint_hold`,
+                `Duration of the running override, can be changed while it runs. An override started without a duration in the same message lasts ${OVERRIDE_DURATION.default} min`,
             ),
     ],
     toZigbee: [
@@ -236,15 +237,15 @@ const override = (): ModernExtend => ({
                 const {scheduleMode, overrideRunning} = await readOverrideState(entity);
                 if (!scheduleMode) throw new Error("Overrides need schedule mode, change occupied_heating_setpoint instead");
                 if (overrideRunning) {
-                    await updateRunningOverride(entity, newTemperature, newDuration);
+                    await updateRunningOverride(entity, {temperature: newTemperature, duration: newDuration});
                     return;
                 }
+                const startTemperature =
+                    newTemperature ??
+                    validateNumber(meta.state.temperature_setpoint_hold_temperature, SETPOINT, "temperature_setpoint_hold_temperature");
                 await entity.write("hvacThermostat", {
                     tempSetpointHoldDuration: newDuration ?? OVERRIDE_DURATION.default,
-                    occupiedHeatingSetpoint:
-                        (newTemperature ??
-                            validateNumber(meta.state.temperature_setpoint_hold_temperature, SETPOINT, "temperature_setpoint_hold_temperature")) *
-                        100,
+                    occupiedHeatingSetpoint: startTemperature * 100,
                     tempSetpointHold,
                 });
                 await entity.read("hvacThermostat", ["tempSetpointHoldDuration"]);
@@ -259,7 +260,7 @@ const override = (): ModernExtend => ({
                 const temperature = validateNumber(value, SETPOINT, key);
                 if (meta.message.temperature_setpoint_hold === undefined) {
                     utils.assertEndpoint(entity);
-                    if ((await readOverrideState(entity)).overrideRunning) await updateRunningOverride(entity, temperature, undefined);
+                    if ((await readOverrideState(entity)).overrideRunning) await updateRunningOverride(entity, {temperature});
                 }
                 return {state: {temperature_setpoint_hold_temperature: temperature}};
             },
@@ -275,7 +276,7 @@ const override = (): ModernExtend => ({
                         "No override is running: send the duration together with temperature_setpoint_hold, or change it once the override runs",
                     );
                 }
-                await updateRunningOverride(entity, undefined, duration);
+                await updateRunningOverride(entity, {duration});
             },
         },
     ] satisfies Tz.Converter[],
