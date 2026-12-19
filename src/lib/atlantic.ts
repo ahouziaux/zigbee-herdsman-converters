@@ -215,7 +215,7 @@ const override = (): ModernExtend => ({
             .withValueMax(OVERRIDE_DURATION.max)
             .withValueStep(OVERRIDE_DURATION.step)
             .withDescription(
-                `Duration of the running override, can be changed while it runs. An override started without a duration in the same message lasts ${OVERRIDE_DURATION.default} min`,
+                `Duration of the override. Changing it while the override runs restarts the countdown from the new value. An override started without a duration in the same message lasts ${OVERRIDE_DURATION.default} min`,
             ),
     ],
     toZigbee: [
