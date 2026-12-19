@@ -190,6 +190,6 @@ These are in the test prompt too; their answers may change the code or the pull 
 2. Unknown, the test session will find out: what does `temperature_setpoint_hold_duration` read when no override runs (right after pairing)?
 3. Unknown, the test session will find out: does the interface report the end of an override on its own (`tempSetpointHold` back to 0)?
 4. Does the wall thermostat keep sending its temperature with binding only, over hours?
-5. Starting an override without any temperature, right after pairing, gives
-   `'temperature_setpoint_hold_temperature' is not a number`. Would the current setpoint be a better default?
-   That is a design choice, yours to make.
+5. Decided: starting an override without any temperature (none in the message, none stored) keeps throwing
+   `'temperature_setpoint_hold_temperature' is not a number`. The thermostat never starts an override without a
+   temperature, so there is no default.

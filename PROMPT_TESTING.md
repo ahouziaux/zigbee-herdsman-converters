@@ -174,8 +174,8 @@ don't conflict. Note the time and the remaining minutes when it matters.
 18. During an override, switch to manual mode, then back: what the interface does with the override, and whether the
     state follows. Same with an absence starting during an override.
 19. Right after a fresh restart with no `temperature_setpoint_hold_temperature` in the state (only if it can be
-    cleared safely, ask me): `{"temperature_setpoint_hold": true}` gives the "is not a number" error. Report how
-    understandable that is.
+    cleared safely, ask me): `{"temperature_setpoint_hold": true}` gives the "is not a number" error, on purpose:
+    the thermostat never starts an override without a temperature, so there is no default.
 
 ### C. Manual mode
 
