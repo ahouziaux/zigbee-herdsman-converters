@@ -2,10 +2,12 @@ import {Zcl} from "zigbee-herdsman";
 
 import * as tz from "../converters/toZigbee";
 import * as exposes from "./exposes";
+import {logger} from "./logger";
 import * as m from "./modernExtend";
 import type {Fz, KeyValue, ModernExtend, Tz, Zh} from "./types";
 import * as utils from "./utils";
 
+const NS = "zhc:atlantic";
 const e = exposes.presets;
 const ea = exposes.access;
 const manufacturerCode = Zcl.ManufacturerCode.ATLANTIC_GROUP;
@@ -154,9 +156,13 @@ const runningState = (): ModernExtend => ({
 });
 
 const readOverrideState = async (endpoint: Zh.Endpoint) => {
-    const {programingOperMode, tempSetpointHold} = await endpoint.read("hvacThermostat", ["programingOperMode", "tempSetpointHold"]);
+    const {programingOperMode, tempSetpointHold, occupiedHeatingSetpoint} = await endpoint.read("hvacThermostat", [
+        "programingOperMode",
+        "tempSetpointHold",
+        "occupiedHeatingSetpoint",
+    ]);
     const scheduleMode = (programingOperMode & 1) === 1;
-    return {scheduleMode, overrideRunning: scheduleMode && tempSetpointHold === 1};
+    return {scheduleMode, overrideRunning: scheduleMode && tempSetpointHold === 1, setpoint: occupiedHeatingSetpoint};
 };
 
 const updateRunningOverride = async (endpoint: Zh.Endpoint, {temperature, duration}: {temperature?: number; duration?: number}) => {
@@ -182,10 +188,8 @@ const setpoint = (): ModernExtend => ({
                     );
                 }
                 const result = await tz.thermostat_occupied_heating_setpoint.convertSet(entity, key, value, meta);
-                if (!overrideRunning || !result) return result;
-                const {occupiedHeatingSetpoint} = await entity.read("hvacThermostat", ["occupiedHeatingSetpoint"]);
-                if (occupiedHeatingSetpoint === undefined) return result;
-                return {...result, state: {...result.state, temperature_setpoint_hold_temperature: occupiedHeatingSetpoint / 100}};
+                if (overrideRunning) await entity.read("hvacThermostat", ["tempSetpointHold", "occupiedHeatingSetpoint"]);
+                return result;
             },
         },
     ],
@@ -207,7 +211,7 @@ const override = (): ModernExtend => ({
             .withValueMin(SETPOINT.min)
             .withValueMax(SETPOINT.max)
             .withValueStep(SETPOINT.step)
-            .withDescription("Temperature of the override: changes the running override, or is used when the next one starts"),
+            .withDescription("Temperature of the running or last override. Changes the running override, or is used when the next one starts"),
         e
             .numeric("temperature_setpoint_hold_duration", ea.STATE_SET)
             .withUnit("min")
@@ -217,6 +221,24 @@ const override = (): ModernExtend => ({
             .withDescription(
                 `Duration of the override. Changing it while the override runs restarts the countdown from the new value. An override started without a duration in the same message lasts ${OVERRIDE_DURATION.default} min`,
             ),
+    ],
+    fromZigbee: [
+        {
+            cluster: "hvacThermostat",
+            type: ["attributeReport", "readResponse"],
+            convert: (model, msg, publish, options, meta) => {
+                const {tempSetpointHold, occupiedHeatingSetpoint} = msg.data;
+                if (tempSetpointHold === undefined || occupiedHeatingSetpoint === undefined) {
+                    if (msg.type === "attributeReport" && (tempSetpointHold !== undefined || occupiedHeatingSetpoint !== undefined)) {
+                        msg.endpoint.read("hvacThermostat", ["tempSetpointHold", "occupiedHeatingSetpoint"]).catch((error) => {
+                            logger.warning(`Failed to read the override of '${meta.device.ieeeAddr}': ${error}`, NS);
+                        });
+                    }
+                    return;
+                }
+                if (tempSetpointHold === 1) return {temperature_setpoint_hold_temperature: occupiedHeatingSetpoint / 100};
+            },
+        } satisfies Fz.Converter<"hvacThermostat", undefined, ["attributeReport", "readResponse"]>,
     ],
     toZigbee: [
         {
@@ -234,24 +256,26 @@ const override = (): ModernExtend => ({
                 const newDuration =
                     duration === undefined ? undefined : validateNumber(duration, OVERRIDE_DURATION, "temperature_setpoint_hold_duration");
                 utils.assertEndpoint(entity);
-                const {scheduleMode, overrideRunning} = await readOverrideState(entity);
+                const {scheduleMode, overrideRunning, setpoint} = await readOverrideState(entity);
                 if (!scheduleMode) throw new Error("Overrides need schedule mode, change occupied_heating_setpoint instead");
                 if (overrideRunning) {
                     await updateRunningOverride(entity, {temperature: newTemperature, duration: newDuration});
                     return;
                 }
-                const startTemperature =
-                    newTemperature ??
-                    validateNumber(meta.state.temperature_setpoint_hold_temperature, SETPOINT, "temperature_setpoint_hold_temperature");
+                const startTemperature = validateNumber(
+                    newTemperature ?? meta.state.temperature_setpoint_hold_temperature ?? setpoint / 100,
+                    SETPOINT,
+                    "temperature_setpoint_hold_temperature",
+                );
                 await entity.write("hvacThermostat", {
                     tempSetpointHoldDuration: newDuration ?? OVERRIDE_DURATION.default,
                     occupiedHeatingSetpoint: startTemperature * 100,
                     tempSetpointHold,
                 });
-                await entity.read("hvacThermostat", ["tempSetpointHoldDuration"]);
+                await entity.read("hvacThermostat", ["tempSetpointHoldDuration", "tempSetpointHold", "occupiedHeatingSetpoint"]);
             },
             convertGet: async (entity, key, meta) => {
-                await entity.read("hvacThermostat", ["tempSetpointHold", "tempSetpointHoldDuration"]);
+                await entity.read("hvacThermostat", ["tempSetpointHold", "tempSetpointHoldDuration", "occupiedHeatingSetpoint"]);
             },
         },
         {
