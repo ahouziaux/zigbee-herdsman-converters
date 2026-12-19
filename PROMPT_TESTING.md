@@ -80,8 +80,9 @@ Test against this, and tell me when the device disagrees: then the code or this 
 Override (`temperature_setpoint_hold`, schedule mode only), designed to match the Atlantic app:
 
 - `temperature_setpoint_hold: true` starts an override at `temperature_setpoint_hold_temperature` (from the same
-  message, else from the state) for `temperature_setpoint_hold_duration` minutes from the same message, else 60. One
-  write with the three attributes, then a read of the duration.
+  message, else from the state, else the current setpoint) for `temperature_setpoint_hold_duration` minutes from
+  the same message, else 60. One write with the three attributes, then a read of the duration, the hold and the
+  setpoint.
 - Durations: 60 to 1440 by steps of 60. Anything else throws one error and sends nothing. A duration left in the
   state is never reused to start an override.
 - While an override runs: a new temperature only writes the setpoint; a new duration only writes the duration (then
@@ -93,14 +94,18 @@ Override (`temperature_setpoint_hold`, schedule mode only), designed to match th
 - In manual mode (`programming_operation_mode: setpoint`) `temperature_setpoint_hold: true` throws ("Overrides need
   schedule mode..."), because the interface would drop the hold but keep the setpoint for good.
 - No optimistic state for the hold: its value comes from the interface's report or read.
+- `temperature_setpoint_hold_temperature` is the temperature of the running or last override, wherever it was set:
+  Zigbee2MQTT, the wall thermostat or the app. It is taken from frames that carry both the hold (1) and the
+  setpoint. When the interface reports only one of them, both are read (only for reports, never for read
+  responses, so no loop). When an override ends, the value stays the one of the override, never the schedule's.
 
 `occupied_heating_setpoint`:
 
 - Manual mode: written (Zigbee2MQTT rounds to 0.5).
 - Schedule mode without override: error ("The setpoint follows the schedule..."), the interface would put the
   schedule setpoint back.
-- Schedule mode during an override: written, then read back, and `temperature_setpoint_hold_temperature` takes the
-  value read; the duration is not touched.
+- Schedule mode during an override: written, then the hold and the setpoint are read back, and
+  `temperature_setpoint_hold_temperature` takes the setpoint read; the duration is not touched.
 
 Absence: `away_mode: ON` writes `away_preset_temperature` (10-35, 0.5 steps) and the period from `away_start` /
 `away_end` (`2027-02-14 18:30`, local time, no time zone conversion; no start = the current hour, no end = never).
@@ -167,15 +172,20 @@ don't conflict. Note the time and the remaining minutes when it matters.
 14. `{"temperature_setpoint_hold": false, "temperature_setpoint_hold_duration": 90}`: the override stops, no error
     (the duration is ignored when stopping).
 15. An override started on the wall thermostat, then one from the Atlantic app: the state follows (hold, duration,
-    remaining, setpoint). Then change its temperature and its duration from Zigbee2MQTT, and stop it.
+    remaining, setpoint) and `temperature_setpoint_hold_temperature` takes the override temperature. Change the
+    temperature on the thermostat during the override: it follows again. Then change its temperature and its
+    duration from Zigbee2MQTT, and stop it: `temperature_setpoint_hold_temperature` keeps the override value, not
+    the schedule setpoint. Note in which order the interface reports the hold and the setpoint, at the start and at
+    the end, and the reads they trigger.
 16. Restart Zigbee2MQTT during an override: the state after the restart is right.
-17. Let a 60 min override end on its own: the hold goes back to false without a read from us? (Does the interface
-    report it?) Setpoint back to the schedule.
+17. Let a 60 min override end on its own: the hold goes back to false (reported by the interface, or read after the
+    setpoint report: note which), the setpoint goes back to the schedule, `temperature_setpoint_hold_temperature`
+    keeps the override value.
 18. During an override, switch to manual mode, then back: what the interface does with the override, and whether the
     state follows. Same with an absence starting during an override.
 19. Right after a fresh restart with no `temperature_setpoint_hold_temperature` in the state (only if it can be
-    cleared safely, ask me): `{"temperature_setpoint_hold": true}` gives the "is not a number" error, on purpose:
-    the thermostat never starts an override without a temperature, so there is no default.
+    cleared safely, ask me): `{"temperature_setpoint_hold": true}` starts an override at the current setpoint,
+    for 60 min.
 
 ### C. Manual mode
 
@@ -218,6 +228,8 @@ Use dates in the future, never an absence that runs now without asking.
 2. `hot_water` OFF then ON, reported, put back. Ask first.
 3. `running_state` follows heating: in manual mode, a setpoint above then below the room temperature.
 4. Water setpoints and energy values: compare with the app; check the reports are not spammy over an hour (debug log).
+   Count the reads triggered by hold or setpoint reports over an hour too (expected: a few, at each setpoint change
+   and at the periodic reports), and check no read is ever triggered by a read response.
 5. `temperature_setpoint_hold_remaining` counts down during an override.
 6. Identify on both devices.
 7. The wall thermostat temperature keeps updating over a few hours (binding only).

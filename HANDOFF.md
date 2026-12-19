@@ -6,7 +6,7 @@ never merge it and never open a pull request from it.
 | Branch on your fork | What it is |
 | --- | --- |
 | `navilink` | Your original two commits, untouched (a39a8aa) |
-| `claude/tender-bohr-d4qhck` | The version to test and submit: `d0333e4 feat(add)` + `b6f4d59 fix: tidy override code` + `8753a9c fix: describe override duration change` on top of master 5102e1c |
+| `claude/tender-bohr-d4qhck` | The version to test and submit: `d0333e4 feat(add)` + `b6f4d59 fix: tidy override code` + `8753a9c fix: describe override duration change` + `23bc8ce fix: follow overrides set on the thermostat` on top of master 5102e1c |
 | `claude/navilink-handoff` | This: `HANDOFF.md`, `PROMPT_TESTING.md`, `scripts/device_picture.py` |
 
 Files of the pull request: `src/devices/atlantic.ts` (+15 lines) and `src/lib/atlantic.ts` (new, 617 lines).
@@ -17,11 +17,15 @@ I reviewed the override code against the style used in the repository and kept t
 
 - `updateRunningOverride` takes `{temperature, duration}` instead of two optional positional arguments.
 - The start temperature of an override is a single `newTemperature ?? validateNumber(state...)` expression.
-- When `occupied_heating_setpoint` is changed during an override, the read back value only updates
-  `temperature_setpoint_hold_temperature` if the interface answered: no `NaN` in the state.
 - Clearer descriptions for `temperature_setpoint_hold_temperature` and `temperature_setpoint_hold_duration`.
   The duration one also says that changing it restarts the countdown from the new value (`8753a9c`, after you
   confirmed it in the Atlantic app).
+- `23bc8ce`, at your request: `temperature_setpoint_hold_temperature` follows the overrides started or changed on
+  the wall thermostat or in the app, so Zigbee2MQTT never shows another temperature than the running override.
+  The hold and the setpoint are only trusted when they arrive together: when the interface reports one of them
+  alone, both are read. This also puts the hold back to false if the interface doesn't report the end of an
+  override. With no stored temperature at all, an override starts at the current setpoint.
+  Checked with a simulated interface in 21 cases, with the reports in every order. Not yet on the real devices.
 - Kept as is, on purpose: the `zclCommand(..., true, Zcl.FrameType.SPECIFIC)` of the schedule. `endpoint.command()`
   never checks the status, and `src/converters/toZigbee.ts` uses the same call for the same reason.
 
@@ -53,8 +57,8 @@ without your OK).
 
 The [AI policy](https://github.com/Koenkk/zigbee-herdsman-converters/blob/master/AI_POLICY.md) treats code comments
 like any other communication: they must be yours. Go through every `//` comment and JSDoc block of
-`src/lib/atlantic.ts` (about 25: lines 24, 55-61, 170, 194-197, 226, 293, 308, 356-360, 395, 407, 417, 446, 455,
-468, 488, 502, 505, 529, 533, 599, 612) and reword, shorten or delete them. The code must still explain the
+`src/lib/atlantic.ts` (about 25: lines 26, 57-63, 176, 198-201, 248, 317, 332, 380-384, 419, 431, 441, 470, 479,
+492, 512, 526, 529, 553, 557, 623, 636) and reword, shorten or delete them. The code must still explain the
 surprising parts (why a converter per key, why no optimistic state, why the mode check, why polling).
 
 ### 3. Squash into one commit, on top of the latest master
@@ -168,6 +172,8 @@ Points worth covering, to write in your words:
 - Why errors instead of silent behaviour: in manual mode the interface drops the hold but keeps the new setpoint for
   good; in schedule mode without override it puts the schedule setpoint back right away.
 - During an override, `occupied_heating_setpoint` changes the override temperature, so a thermostat card works.
+- `temperature_setpoint_hold_temperature` follows overrides set on the wall thermostat or in the app (no desync),
+  and an override started without any temperature keeps the current setpoint.
 - The schedule format (`06:00/20 22:00/19`, 15 min steps, 8 transitions) and why it is polled.
 - Absence dates are local time, like on the thermostat.
 - The wall thermostat refuses reporting configurations (NOT_AUTHORIZED), so it is only bound.
@@ -188,8 +194,8 @@ These are in the test prompt too; their answers may change the code or the pull 
 1. Answered: changing the duration of a running override restarts the countdown from the new duration (Atlantic
    app). The description says so, the test only confirms it with Zigbee2MQTT.
 2. Unknown, the test session will find out: what does `temperature_setpoint_hold_duration` read when no override runs (right after pairing)?
-3. Unknown, the test session will find out: does the interface report the end of an override on its own (`tempSetpointHold` back to 0)?
+3. Unknown, the test session will find out: does the interface report the end of an override on its own
+   (`tempSetpointHold` back to 0)? Less critical now: the setpoint report at the end triggers a read of the hold.
 4. Does the wall thermostat keep sending its temperature with binding only, over hours?
-5. Decided: starting an override without any temperature (none in the message, none stored) keeps throwing
-   `'temperature_setpoint_hold_temperature' is not a number`. The thermostat never starts an override without a
-   temperature, so there is no default.
+5. Decided: an override started without any temperature (none in the message, none stored) keeps the current
+   setpoint. Since the stored temperature follows every override, this only happens before the first one.
