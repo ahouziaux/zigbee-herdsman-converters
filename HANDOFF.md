@@ -6,7 +6,7 @@ never merge it and never open a pull request from it.
 | Branch on your fork | What it is |
 | --- | --- |
 | `navilink` | Your original two commits, untouched (a39a8aa) |
-| `claude/tender-bohr-d4qhck` | The version to test and submit: `d0333e4 feat(add)` + `b6f4d59 fix: tidy override code` on top of master 5102e1c |
+| `claude/tender-bohr-d4qhck` | The version to test and submit: `d0333e4 feat(add)` + `b6f4d59 fix: tidy override code` + `8753a9c fix: describe override duration change` on top of master 5102e1c |
 | `claude/navilink-handoff` | This: `HANDOFF.md`, `PROMPT_TESTING.md`, `scripts/device_picture.py` |
 
 Files of the pull request: `src/devices/atlantic.ts` (+15 lines) and `src/lib/atlantic.ts` (new, 617 lines).
@@ -20,6 +20,8 @@ I reviewed the override code against the style used in the repository and kept t
 - When `occupied_heating_setpoint` is changed during an override, the read back value only updates
   `temperature_setpoint_hold_temperature` if the interface answered: no `NaN` in the state.
 - Clearer descriptions for `temperature_setpoint_hold_temperature` and `temperature_setpoint_hold_duration`.
+  The duration one also says that changing it restarts the countdown from the new value (`8753a9c`, after you
+  confirmed it in the Atlantic app).
 - Kept as is, on purpose: the `zclCommand(..., true, Zcl.FrameType.SPECIFIC)` of the schedule. `endpoint.command()`
   never checks the status, and `src/converters/toZigbee.ts` uses the same call for the same reason.
 
@@ -160,7 +162,8 @@ Points worth covering, to write in your words:
   `NAVILINK 125/225`; the 225 (heating and cooling) was not tested, hence the model `NAVILINK 125` and no cooling.
 - How you found the manufacturer-specific attributes and commands (sniffing, the app, trial and error...).
 - Overrides follow the Atlantic app: only in schedule mode, 60 min by default, 60 to 1440 min by steps of 60,
-  changing the temperature or the duration of a running override does not restart it. One message example:
+  changing the temperature of a running override keeps its countdown, changing its duration restarts the countdown
+  from the new value (the interface does it, like the app). One message example:
   `{"temperature_setpoint_hold_temperature": 21, "temperature_setpoint_hold_duration": 120, "temperature_setpoint_hold": true}`
 - Why errors instead of silent behaviour: in manual mode the interface drops the hold but keeps the new setpoint for
   good; in schedule mode without override it puts the schedule setpoint back right away.
@@ -182,10 +185,10 @@ added later with a pull request to the zigbee2mqtt.io repository.
 
 These are in the test prompt too; their answers may change the code or the pull request description.
 
-1. Changing the duration of a running override: does the countdown restart from the new duration, or does it count
-   from the start of the override? Compare with the Atlantic app.
-2. What does `temperature_setpoint_hold_duration` read when no override runs (right after pairing)?
-3. Does the interface report the end of an override on its own (`tempSetpointHold` back to 0)?
+1. Answered: changing the duration of a running override restarts the countdown from the new duration (Atlantic
+   app). The description says so, the test only confirms it with Zigbee2MQTT.
+2. Unknown, the test session will find out: what does `temperature_setpoint_hold_duration` read when no override runs (right after pairing)?
+3. Unknown, the test session will find out: does the interface report the end of an override on its own (`tempSetpointHold` back to 0)?
 4. Does the wall thermostat keep sending its temperature with binding only, over hours?
 5. Starting an override without any temperature, right after pairing, gives
    `'temperature_setpoint_hold_temperature' is not a number`. Would the current setpoint be a better default?

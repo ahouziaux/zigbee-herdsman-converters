@@ -10,7 +10,7 @@ upstream. Zigbee2MQTT runs in WSL on this Windows PC. The devices are an Atlanti
 wired to the boiler or heat pump, it holds the setpoints, modes, schedule and absence) and a NAVILINK 125 wall
 thermostat (a remote with a temperature sensor, it reports `NAVILINK 125/225`).
 
-The code is on `origin/claude/tender-bohr-d4qhck` (two commits on top of master 5102e1c): `src/devices/atlantic.ts`
+The code is on `origin/claude/tender-bohr-d4qhck` (on top of master 5102e1c): `src/devices/atlantic.ts`
 and `src/lib/atlantic.ts`. My original version is on `origin/navilink`. Read `src/lib/atlantic.ts` in full before
 you start, and `AGENTS.md`, `AI_POLICY.md`. `HANDOFF.md` on `origin/claude/navilink-handoff` has the context.
 
@@ -85,7 +85,8 @@ Override (`temperature_setpoint_hold`, schedule mode only), designed to match th
 - Durations: 60 to 1440 by steps of 60. Anything else throws one error and sends nothing. A duration left in the
   state is never reused to start an override.
 - While an override runs: a new temperature only writes the setpoint; a new duration only writes the duration (then
-  reads it back); `temperature_setpoint_hold: true` alone sends nothing. The countdown is never restarted by us.
+  reads it back); `temperature_setpoint_hold: true` alone sends nothing. A new duration makes the interface restart
+  the countdown from that value (like the Atlantic app, already seen); a new temperature keeps the countdown going.
 - `temperature_setpoint_hold_temperature` alone, no override running: stored for the next override, nothing sent.
 - `temperature_setpoint_hold_duration` alone, no override running: error ("No override is running...").
 - `temperature_setpoint_hold: false`: writes 0, the schedule resumes.
@@ -143,9 +144,9 @@ don't conflict. Note the time and the remaining minutes when it matters.
    21 on the wall thermostat and in the app, remaining about 60.
 2. Wait a few minutes, then `{"temperature_setpoint_hold_temperature": 22}`: only the setpoint is written, the
    remaining time keeps counting down (not reset to 60).
-3. `{"temperature_setpoint_hold_duration": 180}`: only the duration is written and read back. Record what
-   `temperature_setpoint_hold_remaining` does: restart from 180, or 180 minus the elapsed time? Compare with the app
-   doing the same. This decides whether the description is right.
+3. `{"temperature_setpoint_hold_duration": 180}`: only the duration is written and read back, and
+   `temperature_setpoint_hold_remaining` restarts from about 180 (the countdown restarts from the new duration, as in
+   the Atlantic app). Check how fast the state shows the new remaining time.
 4. `{"occupied_heating_setpoint": 20.5}`: written, `temperature_setpoint_hold_temperature` becomes 20.5, duration
    and remaining unchanged. Also 20.3: what the interface keeps, and what the state shows.
 5. `{"temperature_setpoint_hold": true}` alone: nothing sent, no error.
@@ -237,8 +238,8 @@ Write `NAVILINK_TEST_REPORT.md` at the root of the clone (don't commit it), with
 
 - the setup found, how the build was loaded and how to undo it;
 - a table: test id, result (pass / fail / different from the spec / not run and why), evidence;
-- the answers to the open questions: duration change semantics (B3), idle duration and remaining (A4), end of
-  override reported or not (B17), wall thermostat over time (F7), mode change and absence during an override (B18);
+- the answers to the open questions (I don't know them): idle duration and remaining (A4), end of override
+  reported or not (B17), wall thermostat over time (F7), mode change and absence during an override (B18);
 - each fix committed, with the reason, and the checks run;
 - facts I may want in the pull request description (as notes, I write the text).
 
